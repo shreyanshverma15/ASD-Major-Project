@@ -2,6 +2,7 @@ function Navbar({ user, onLogout, activeTab, setActiveTab }) {
   const baseTabs = [
     "overview",
     "appointments",
+    "cart",
     "orders",
     "upload",
     "map",

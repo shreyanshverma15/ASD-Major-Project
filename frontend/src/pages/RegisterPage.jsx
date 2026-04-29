@@ -33,7 +33,11 @@ function RegisterPage() {
   return (
     <div className="auth-page">
       <div className="auth-card">
+        <span className="auth-badge">New Account</span>
         <h1>Create Account</h1>
+        <p className="auth-intro">
+          Create a patient or doctor account to start using the hospital portal.
+        </p>
         <form onSubmit={handleSubmit} className="stack-form">
           <input name="name" placeholder="Full Name" value={form.name} onChange={handleChange} required />
           <input name="email" type="email" placeholder="Email" value={form.email} onChange={handleChange} required />
@@ -50,7 +54,7 @@ function RegisterPage() {
         </form>
 
         {message && <p className="info-text">{message}</p>}
-        <p>
+        <p className="auth-switch">
           Already have an account? <Link to="/login">Login</Link>
         </p>
       </div>

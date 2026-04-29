@@ -1,8 +1,11 @@
-function SectionCard({ title, children }) {
+function SectionCard({ title, subtitle, children }) {
   return (
     <section className="section-card">
       <div className="section-head">
-        <h3>{title}</h3>
+        <div>
+          <h3>{title}</h3>
+          {subtitle && <p>{subtitle}</p>}
+        </div>
       </div>
       {children}
     </section>

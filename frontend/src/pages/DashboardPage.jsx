@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import Navbar from "../components/Navbar";
@@ -16,7 +17,11 @@ const storeItems = [
 
 function DashboardPage() {
   const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState(user.role === "admin" ? "admin" : "overview");
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(
+    location.state?.activeTab || (user.role === "admin" ? "admin" : "overview")
+  );
   const [dashboard, setDashboard] = useState({
     users: 0,
     patients: 0,
@@ -33,7 +38,7 @@ function DashboardPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [uploadMessage, setUploadMessage] = useState("");
   const [forms, setForms] = useState({
-    patient: { user: "", age: "", gender: "Male", bloodGroup: "", disease: "" },
+    patient: { patientName: "", age: "", gender: "Male", bloodGroup: "", disease: "" },
     appointment: {
       patient: "",
       doctor: "",
@@ -97,6 +102,13 @@ function DashboardPage() {
     loadData();
   }, [search, statusFilter]);
 
+  useEffect(() => {
+    if (location.state?.activeTab) {
+      setActiveTab(location.state.activeTab);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, location.state, navigate]);
+
   const handleLogout = () => {
     logout();
   };
@@ -114,7 +126,7 @@ function DashboardPage() {
     await api.post("/patients", forms.patient);
     setForms((prev) => ({
       ...prev,
-      patient: { user: "", age: "", gender: "Male", bloodGroup: "", disease: "" }
+      patient: { patientName: "", age: "", gender: "Male", bloodGroup: "", disease: "" }
     }));
     loadData();
   };
@@ -170,19 +182,32 @@ function DashboardPage() {
 
   // Add item to cart
   const addItemToCart = async (item) => {
-    await api.post("/orders/cart", { ...item, quantity: 1 });
-    loadData();
+    const { data } = await api.post("/orders/cart", { ...item, quantity: 1 });
+    setCart(data);
+  };
+
+  // Remove one item from cart
+  const removeOneFromCart = async (name) => {
+    const { data } = await api.put("/orders/cart", { name });
+    setCart(data);
   };
 
   // Place order
   const placeOrder = async () => {
-    await api.post("/orders/place");
-    loadData();
+    const { data } = await api.post("/orders/place");
+    await loadData();
+    navigate("/order-confirmation", { state: { order: data } });
   };
 
   // Update order status
   const updateOrderStatus = async (id, orderStatus) => {
     await api.put(`/orders/${id}`, { orderStatus });
+    loadData();
+  };
+
+  // Delete delivered order
+  const deleteOrderHistory = async (id) => {
+    await api.delete(`/orders/${id}`);
     loadData();
   };
 
@@ -207,6 +232,22 @@ function DashboardPage() {
 
   const renderOverview = () => (
     <>
+      <div className="page-hero">
+        <div className="page-hero-copy">
+          <span className="page-hero-tag">Hospital Dashboard</span>
+          <h1>Manage patients, appointments, orders, and communication in one place.</h1>
+          <p>
+            Keep hospital operations organized with a simple digital workflow for admins,
+            doctors, and patients.
+          </p>
+        </div>
+        <div className="page-hero-panel">
+          <div className="hero-chip">Role: {user.role}</div>
+          <div className="hero-chip">Search enabled</div>
+          <div className="hero-chip">Notifications active</div>
+        </div>
+      </div>
+
       <div className="stats-grid">
         <StatCard label="Users" value={dashboard.users || users.length} />
         <StatCard label="Patients" value={dashboard.patients || patients.length} />
@@ -214,7 +255,10 @@ function DashboardPage() {
         <StatCard label="Orders" value={dashboard.orders || orders.length} />
       </div>
 
-      <SectionCard title="Quick Search & Filters">
+      <SectionCard
+        title="Quick Search & Filters"
+        subtitle="Find records faster by keyword or appointment status."
+      >
         <div className="inline-form">
           <input
             type="text"
@@ -231,7 +275,10 @@ function DashboardPage() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Appointments">
+      <SectionCard
+        title="Appointments"
+        subtitle="Track current bookings and update appointment status when needed."
+      >
         <div className="list-grid">
           {appointments.map((item) => (
             <div key={item._id} className="list-card">
@@ -283,7 +330,10 @@ function DashboardPage() {
 
   const renderOrders = () => (
     <>
-      <SectionCard title="Medical Store">
+      <SectionCard
+        title="Medical Store"
+        subtitle="Add medicines and hospital essentials to the cart."
+      >
         <div className="list-grid">
           {storeItems.map((item) => (
             <div key={item.name} className="list-card">
@@ -298,23 +348,59 @@ function DashboardPage() {
           ))}
         </div>
       </SectionCard>
+    </>
+  );
 
-      <SectionCard title="Cart & COD Checkout">
+  const renderCart = () => (
+    <>
+      <SectionCard
+        title="Cart & COD Checkout"
+        subtitle="Review selected items before placing the order."
+      >
         <div className="list-grid">
           {cart.map((item, index) => (
             <div key={`${item.name}-${index}`} className="list-card">
               <p>{item.name}</p>
               <p>Qty: {item.quantity}</p>
               <p>Total: Rs. {item.price * item.quantity}</p>
+              <button
+                className="danger-btn small-btn"
+                onClick={() => removeOneFromCart(item.name)}
+              >
+                Remove One
+              </button>
             </div>
           ))}
         </div>
+        {!cart.length && <p className="muted-text">Your cart is empty right now.</p>}
         <button className="primary-btn" onClick={placeOrder} disabled={!cart.length}>
           Place Order with COD
         </button>
       </SectionCard>
 
-      <SectionCard title="Orders">
+      <SectionCard
+        title="Cart Summary"
+        subtitle="Quick view of item count and estimated bill."
+      >
+        <div className="stats-grid">
+          <StatCard label="Items in Cart" value={cart.length} />
+          <StatCard
+            label="Cart Total"
+            value={`Rs. ${cart.reduce(
+              (sum, item) => sum + item.price * item.quantity,
+              0
+            )}`}
+          />
+        </div>
+      </SectionCard>
+    </>
+  );
+
+  const renderOrderHistory = () => (
+    <SectionCard
+      title="Orders History"
+      subtitle="Review placed orders and manage delivered order records."
+    >
         <div className="list-grid">
           {orders.map((item) => (
             <div key={item._id} className="list-card">
@@ -331,22 +417,45 @@ function DashboardPage() {
                 <strong>Status:</strong> {item.orderStatus}
               </p>
               {user.role === "admin" && (
+                <div className="row-gap">
+                  {item.orderStatus !== "delivered" && (
+                    <button
+                      className="secondary-btn small-btn"
+                      onClick={() => updateOrderStatus(item._id, "delivered")}
+                    >
+                      Mark Delivered
+                    </button>
+                  )}
+                  {item.orderStatus === "delivered" && (
+                    <button
+                      className="danger-btn small-btn"
+                      onClick={() => deleteOrderHistory(item._id)}
+                    >
+                      Remove from History
+                    </button>
+                  )}
+                </div>
+              )}
+              {user.role !== "admin" && item.orderStatus === "delivered" && (
                 <button
-                  className="secondary-btn small-btn"
-                  onClick={() => updateOrderStatus(item._id, "delivered")}
+                  className="danger-btn small-btn"
+                  onClick={() => deleteOrderHistory(item._id)}
                 >
-                  Mark Delivered
+                  Remove from History
                 </button>
               )}
             </div>
           ))}
         </div>
+        {!orders.length && <p className="muted-text">No orders have been placed yet.</p>}
       </SectionCard>
-    </>
   );
 
   const renderUpload = () => (
-    <SectionCard title="File Uploads">
+    <SectionCard
+      title="File Uploads"
+      subtitle="Upload reports or supporting medical documents."
+    >
       <input type="file" onChange={handleUpload} />
       {uploadMessage && <p className="info-text">Uploaded file: {uploadMessage}</p>}
       <p className="muted-text">
@@ -356,13 +465,19 @@ function DashboardPage() {
   );
 
   const renderMap = () => (
-    <SectionCard title="Hospital Location">
+    <SectionCard
+      title="Hospital Location"
+      subtitle="Help patients and visitors locate the hospital branch."
+    >
       <MapView />
     </SectionCard>
   );
 
   const renderNotifications = () => (
-    <SectionCard title="Notifications">
+    <SectionCard
+      title="Notifications"
+      subtitle="Stay updated with account, appointment, and order activity."
+    >
       <NotificationBell notifications={notifications} onRead={markRead} />
     </SectionCard>
   );
@@ -371,18 +486,12 @@ function DashboardPage() {
     <>
       <SectionCard title="Create Patient">
         <form className="grid-form" onSubmit={createPatient}>
-          <select
-            value={forms.patient.user}
-            onChange={(e) => updateForm("patient", "user", e.target.value)}
+          <input
+            placeholder="Patient Name"
+            value={forms.patient.patientName}
+            onChange={(e) => updateForm("patient", "patientName", e.target.value)}
             required
-          >
-            <option value="">Select Patient User</option>
-            {patientsUsers.map((item) => (
-              <option key={item._id} value={item._id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+          />
           <input
             type="number"
             placeholder="Age"
@@ -414,7 +523,10 @@ function DashboardPage() {
         </form>
       </SectionCard>
 
-      <SectionCard title="Create Appointment">
+      <SectionCard
+        title="Create Appointment"
+        subtitle="Schedule a doctor visit by selecting a patient, doctor, and time."
+      >
         <form className="grid-form" onSubmit={createAppointment}>
           <select
             value={forms.appointment.patient}
@@ -464,7 +576,10 @@ function DashboardPage() {
         </form>
       </SectionCard>
 
-      <SectionCard title="Users">
+      <SectionCard
+        title="Users"
+        subtitle="Overview of all registered users in the system."
+      >
         <div className="list-grid">
           {users.map((item) => (
             <div key={item._id} className="list-card">
@@ -478,7 +593,10 @@ function DashboardPage() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Patients CRUD">
+      <SectionCard
+        title="Patients CRUD"
+        subtitle="Edit or remove patient records from the admin panel."
+      >
         <div className="list-grid">
           {patients.map((item) => (
             <div key={item._id} className="list-card">
@@ -517,6 +635,8 @@ function DashboardPage() {
         {activeTab === "overview" && renderOverview()}
         {activeTab === "appointments" && renderOverview()}
         {activeTab === "orders" && renderOrders()}
+        {activeTab === "cart" && renderCart()}
+        {activeTab === "orders" && renderOrderHistory()}
         {activeTab === "upload" && renderUpload()}
         {activeTab === "map" && renderMap()}
         {activeTab === "chat" && (

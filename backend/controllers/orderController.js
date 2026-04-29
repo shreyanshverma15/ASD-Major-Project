@@ -2,6 +2,13 @@ import Order from "../models/Order.js";
 import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 
+// Cart helpers
+const normalizeCartItem = ({ name, price, quantity }) => ({
+  name: String(name || "").trim(),
+  price: Number(price),
+  quantity: Number(quantity)
+});
+
 // Get cart
 export const getCart = async (req, res) => {
   const user = await User.findById(req.user._id);
@@ -10,13 +17,48 @@ export const getCart = async (req, res) => {
 
 // Add to cart
 export const addToCart = async (req, res) => {
-  const { name, price, quantity } = req.body;
-  const user = await User.findById(req.user._id);
+  const { name, price, quantity } = normalizeCartItem(req.body);
 
-  user.cart.push({ name, price, quantity });
+  if (!name || Number.isNaN(price) || Number.isNaN(quantity) || quantity <= 0) {
+    return res.status(400).json({ message: "Invalid cart item data" });
+  }
+
+  const user = await User.findById(req.user._id);
+  user.cart = user.cart || [];
+
+  const existingItem = user.cart.find((item) => item.name === name);
+
+  if (existingItem) {
+    existingItem.quantity += quantity;
+  } else {
+    user.cart.push({ name, price, quantity });
+  }
+
+  user.markModified("cart");
   await user.save();
 
   res.status(201).json(user.cart);
+};
+
+// Remove one quantity from cart
+export const removeFromCart = async (req, res) => {
+  const { name } = req.body;
+  const user = await User.findById(req.user._id);
+  user.cart = user.cart || [];
+
+  const existingItem = user.cart.find((item) => item.name === name);
+
+  if (!existingItem) {
+    return res.status(404).json({ message: "Cart item not found" });
+  }
+
+  existingItem.quantity -= 1;
+
+  user.cart = user.cart.filter((item) => item.quantity > 0);
+  user.markModified("cart");
+  await user.save();
+
+  res.json(user.cart);
 };
 
 // Place order
@@ -91,4 +133,24 @@ export const updateOrder = async (req, res) => {
   });
 
   res.json(updated);
+};
+
+// Delete delivered order
+export const deleteOrder = async (req, res) => {
+  const order = await Order.findById(req.params.id);
+
+  if (!order) {
+    return res.status(404).json({ message: "Order not found" });
+  }
+
+  if (req.user.role !== "admin" && order.user.toString() !== req.user._id.toString()) {
+    return res.status(403).json({ message: "Not allowed to delete this order" });
+  }
+
+  if (order.orderStatus !== "delivered") {
+    return res.status(400).json({ message: "Only delivered orders can be removed" });
+  }
+
+  await order.deleteOne();
+  res.json({ message: "Order removed from history" });
 };
